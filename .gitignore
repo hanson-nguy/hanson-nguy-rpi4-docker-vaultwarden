@@ -1,0 +1,24 @@
+# Nginx Proxy Manager persistent data
+/nginx/data/
+/nginx/letsencrypt/
+
+# Vaultwarden persistent data
+/vaultwarden/data/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+secrets/
+
+# Private keys and certificates
+*.key
+*.pem
+*.crt
+
+# Database files
+*.db
+*.sqlite3
+
+# Logs
+*.log
