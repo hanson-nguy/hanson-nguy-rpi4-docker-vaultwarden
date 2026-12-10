@@ -49,7 +49,7 @@ Ports 80 and 443 must be free on the host (NPM uses host networking).
 ### Clone and configure
 
 ```bash
-git clone git@github.com:hanson-nguy/rpi4-docker.git ~/docker
+git clone git@github.com:hanson-nguy/hanson-nguy-rpi4-docker-vaultwarden.git ~/docker
 cd ~/docker
 
 cp nginx/.env.example nginx/.env
@@ -105,7 +105,7 @@ Do **not** port-forward 81 (NPM admin) or 7880 (GoAccess) on your router.
 ## 2. Migrating an existing install (restore from backup)
 
 ```bash
-git clone git@github.com:hanson-nguy/rpi4-docker.git ~/docker
+git clone git@github.com:hanson-nguy/hanson-nguy-rpi4-docker-vaultwarden.git ~/docker
 cd ~/docker
 
 # copy a backup archive over from the RPi5 (or wherever it lives)
@@ -162,7 +162,7 @@ the backup runs right after boot.
 sudo mkdir -p /srv/backups/rpi4-docker && sudo chown $USER: /srv/backups/rpi4-docker
 
 # on the RPi4 -- your SSH key must reach the RPi5 without a password
-ssh-copy-id hansonng@rpi5        # 'rpi5' = its Tailscale name or LAN IP
+ssh-copy-id rpi5                 # Host entry in ~/.ssh/config (Tailscale IP)
 
 cd ~/docker
 cp scripts/backup.env.example scripts/backup.env && chmod 600 scripts/backup.env
