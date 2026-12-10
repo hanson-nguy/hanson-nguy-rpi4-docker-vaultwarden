@@ -85,21 +85,24 @@ cd ~/docker/vaultwarden && docker compose up -d
    - Domain: `vault.example.com`
    - Scheme `http`, Forward host `127.0.0.1`, port `3012`
    - Enable **Websockets Support** and **Block Common Exploits**
-   - SSL tab: request a Let's Encrypt cert, enable **Force SSL** and **HTTP/2**
+   - SSL tab: request a Let's Encrypt cert using a **DNS Challenge** with provider
+     **Cloudflare** (paste a Cloudflare API token with *Zone → DNS → Edit*), then enable
+     **Force SSL** and **HTTP/2**. The DNS challenge is needed because the site is
+     only reachable over Tailscale, so Let's Encrypt can't reach it over HTTP.
 3. Visit `https://vault.example.com`, create your account, then disable signups.
 
-### DNS / remote access
+### DNS / remote access (Tailscale only)
 
-The current setup uses a DuckDNS updater (`~/duckdns/duck.sh`, cron every 5 min — lives outside this repo)
-and Tailscale. On a new machine, reinstall both:
+The vault is **not exposed to the internet**. In Cloudflare DNS, `vault.<domain>`
+is an `A` record pointing at the RPi4's **Tailscale IP** (`100.x.y.z`, from
+`tailscale ip -4`), so only devices on your tailnet can reach it.
 
 ```bash
 curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up
-# DuckDNS: recreate ~/duckdns/duck.sh with your token and add to `crontab -e`:
-#   */5 * * * * ~/duckdns/duck.sh >/dev/null 2>&1
+tailscale ip -4      # put this IP in the Cloudflare A record (DNS only, not proxied)
 ```
 
-Do **not** port-forward 81 (NPM admin) or 7880 (GoAccess) on your router.
+No router port-forwarding is needed. Never forward 81 (NPM admin) or 7880 (GoAccess).
 
 ---
 
@@ -119,7 +122,8 @@ cd nginx       && docker compose up -d && cd ..
 cd vaultwarden && docker compose up -d && cd ..
 ```
 
-Then point DNS (DuckDNS / Tailscale) at the new machine. Certificates, proxy
+Then update the Cloudflare `A` record to the new machine's Tailscale IP
+(`tailscale ip -4`). Certificates, proxy
 hosts, and every vault account come back exactly as they were.
 
 ---
@@ -136,10 +140,10 @@ hosts, and every vault account come back exactly as they were.
 | NPM JWT keys | `nginx/data/npm_data/keys.json` | |
 | TLS certs + Let's Encrypt account | `nginx/data/npm_letsencrypt/` | Can be re-issued, but backing up avoids rate limits |
 | GoAccess basic auth | `nginx/.env` | |
-| DuckDNS token | `~/duckdns/duck.sh` | Outside this repo |
+| Cloudflare API token (DNS challenge) | `nginx/data/npm_letsencrypt/credentials/` | Needed to renew the cert every ~60–90 days |
 
 **Recommended:** save the admin token, NPM admin login, GoAccess password and
-DuckDNS token as a Secure Note in Vaultwarden itself. The one thing that must
+Cloudflare API token as a Secure Note in Vaultwarden itself. The one thing that must
 *not* live only in the vault is the **master password** (and your 2FA recovery
 code) — keep those on paper somewhere safe, otherwise a dead SD card locks
 you out of everything.
