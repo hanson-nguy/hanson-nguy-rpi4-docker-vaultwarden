@@ -41,6 +41,6 @@ find "$BACKUP_DIR" -name 'rpi4-docker-*.tar.gz' -mtime +"$KEEP_DAYS" -delete
 
 # Off-device copy (mirrors local retention on the remote too)
 if [ -n "$REMOTE" ]; then
-  sudo -u "$SSH_USER" rsync -a --delete --chmod=F600,D700 "$BACKUP_DIR"/ "$REMOTE"/
+  sudo -u "$SSH_USER" rsync -e "ssh -o BatchMode=yes -o ConnectTimeout=20" -a --delete --chmod=F600,D700 "$BACKUP_DIR"/ "$REMOTE"/
   echo "Synced to $REMOTE"
 fi
