@@ -20,11 +20,12 @@ docker/
 │   ├── docker-compose.yml
 │   ├── .env.example        # copy to .env
 │   └── vw-data/            # vault DB, RSA key, attachments (NOT in git)
-└── scripts/
-    ├── backup.sh                 # backup + copy to RPi5
-    ├── backup.env.example        # copy to backup.env
-    ├── install-backup-timer.sh   # installs the daily systemd timer
-    └── systemd/                  # .service + .timer units
+├── scripts/
+│   ├── backup.sh                 # backup + copy to RPi5
+│   ├── backup.env.example        # copy to backup.env
+│   ├── install-backup-timer.sh   # installs the daily systemd timer
+│   └── systemd/                  # .service + .timer units
+└── rpi5/                         # runs ON the RPi5: snapshot job + installer
 ```
 
 > **Git only holds configuration.** Every folder that contains data or secrets
@@ -155,22 +156,57 @@ It runs automatically every day at ~03:30 via a **systemd timer**
 (`scripts/systemd/`). The timer is `Persistent`, so if the Pi was off at 03:30
 the backup runs right after boot.
 
+### How it's protected
+
+```
+RPi4  03:30  backup.sh --rsync--> RPi5:/srv/backups/rpi4-docker            (landing, owned by hansonng)
+RPi5  05:00  snapshot job  -----> RPi5:/srv/backups/rpi4-docker-snapshots  (root-only, 90 days)
+```
+
+- The RPi4 logs in with a **dedicated, passphrase-less key** (`~/.ssh/rpi5_backup`,
+  SSH alias `rpi5-backup`). On the RPi5 that key is locked in `authorized_keys`
+  to `rrsync -wo /srv/backups/rpi4-docker`: it can only *write* into the landing
+  folder -- no shell, no reading, no access anywhere else.
+- Once a day the RPi5 (as root) checks each new archive with `gzip -t` and copies
+  it into the root-only snapshot folder. Existing snapshots are never
+  overwritten. Retention is 90 days, but the newest 14 are always kept.
+- The snapshot job **fails** (`systemctl --failed`) if the newest snapshot is
+  more than 3 days old, so you notice when the RPi4 stops sending.
+- So if the RPi4 is ever compromised, it can wipe the landing folder but not the
+  snapshots. Keep your normal `~/.ssh/id_ed25519` passphrase-protected, because
+  that key *does* have full shell access to the RPi5.
+
 ### One-time setup
 
 ```bash
-# on the RPi5
-sudo mkdir -p /srv/backups/rpi4-docker && sudo chown $USER: /srv/backups/rpi4-docker
+# 1. On the RPi4: SSH access + a dedicated backup key
+ssh-copy-id rpi5                                   # normal login (Host entry in ~/.ssh/config)
+ssh-keygen -t ed25519 -N "" -C rpi4-docker-backup -f ~/.ssh/rpi5_backup
+cat >> ~/.ssh/config <<'CFG'
+Host rpi5-backup
+    HostName <rpi5 tailscale ip>
+    User hansonng
+    IdentityFile ~/.ssh/rpi5_backup
+    IdentitiesOnly yes
+CFG
 
-# on the RPi4 -- your SSH key must reach the RPi5 without a password
-ssh-copy-id rpi5                 # Host entry in ~/.ssh/config (Tailscale IP)
+# 2. Install the RPi5 side (landing folder, restricted key, snapshot timer)
+scp -r rpi5 rpi5:rpi4-backup-setup
+ssh -t rpi5 "sudo ~/rpi4-backup-setup/install.sh '$(cat ~/.ssh/rpi5_backup.pub)'"
 
-cd ~/docker
+# 3. Install the RPi4 side
 cp scripts/backup.env.example scripts/backup.env && chmod 600 scripts/backup.env
-nano scripts/backup.env          # set REMOTE, SSH_USER, KEEP_DAYS
-
 sudo ./scripts/install-backup-timer.sh
-sudo systemctl start rpi4-docker-backup.service   # first run, right now
+sudo systemctl start rpi4-docker-backup.service    # first run, right now
 ```
+
+### Restoring from a snapshot
+
+```bash
+ssh -t rpi5 'sudo ls -lt /srv/backups/rpi4-docker-snapshots | head'
+ssh -t rpi5 'sudo cat /srv/backups/rpi4-docker-snapshots/rpi4-docker-YYYYMMDD-HHMMSS.tar.gz' > /tmp/restore.tar.gz
+```
+Then follow section 2.
 
 ### Checking on it
 
@@ -178,7 +214,8 @@ sudo systemctl start rpi4-docker-backup.service   # first run, right now
 systemctl list-timers rpi4-docker-backup.timer        # next/last run
 systemctl status rpi4-docker-backup.service            # last result
 journalctl -u rpi4-docker-backup.service -n 50         # output
-ssh rpi5 ls -lh /srv/backups/rpi4-docker               # copies on the RPi5
+ssh -t rpi5 'sudo systemctl status rpi4-backup-snapshot.service'   # RPi5 snapshot job
+ssh -t rpi5 'sudo ls -lh /srv/backups/rpi4-docker-snapshots'        # snapshots
 ```
 
 To uninstall: `sudo systemctl disable --now rpi4-docker-backup.timer` and

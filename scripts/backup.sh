@@ -7,7 +7,7 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 BACKUP_DIR="${BACKUP_DIR:-$REPO_DIR/backups}"
 KEEP_DAYS="${KEEP_DAYS:-14}"
-# Remote target over SSH/Tailscale, e.g. hansonng@rpi5:/srv/backups/rpi4-docker
+# Remote target, e.g. rpi5-backup:.  (see scripts/backup.env.example)
 REMOTE="${REMOTE:-}"
 # Local user whose SSH key can reach the RPi5
 SSH_USER="${SSH_USER:-hansonng}"

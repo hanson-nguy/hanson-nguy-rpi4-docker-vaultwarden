@@ -1,0 +1,8 @@
+[Unit]
+Description=Snapshot RPi4 backups into a folder the RPi4 cannot touch
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/rpi4-backup-snapshot.sh
+Nice=10
+IOSchedulingClass=idle
