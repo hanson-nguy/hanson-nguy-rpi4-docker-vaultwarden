@@ -1,0 +1,11 @@
+[Unit]
+Description=Back up Vaultwarden + Nginx Proxy Manager data (rpi4-docker)
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-@REPO_DIR@/scripts/backup.env
+ExecStart=@REPO_DIR@/scripts/backup.sh
+Nice=10
+IOSchedulingClass=idle

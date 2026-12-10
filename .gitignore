@@ -1,9 +1,14 @@
-# Nginx Proxy Manager persistent data
+# --- Runtime data: NEVER commit (contains vaults, keys, certs, databases) ---
+# Nginx Proxy Manager
 /nginx/data/
 /nginx/letsencrypt/
 
-# Vaultwarden persistent data
+# Vaultwarden (the real data dir is vw-data/, not data/)
+/vaultwarden/vw-data/
 /vaultwarden/data/
+
+# Local backup output
+/backups/
 
 # Environment variables and secrets
 .env
@@ -16,9 +21,15 @@ secrets/
 *.pem
 *.crt
 
-# Database files
+# Database files (incl. SQLite WAL/SHM side files)
 *.db
+*.sqlite
 *.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
 
 # Logs
 *.log
+
+# Backup daemon config (contains remote host)
+/scripts/backup.env

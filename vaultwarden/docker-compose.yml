@@ -1,12 +1,23 @@
 services:
   vaultwarden:
+    # Consider pinning a version (e.g. vaultwarden/server:1.34.x) and upgrading
+    # deliberately -- this is your password vault.
     image: vaultwarden/server:latest
     container_name: vaultwarden
     restart: unless-stopped
     environment:
-      DOMAIN: "https://vault.example.com"
+      DOMAIN: ${DOMAIN:-https://vault.example.com}
+      # Use an Argon2 hash, not a plaintext token. Generate with:
+      #   docker run --rm -it vaultwarden/server /vaultwarden hash
       ADMIN_TOKEN: ${ADMIN_TOKEN}
+      # Nobody new can register once your account exists. Flip to true only
+      # temporarily (or use invitations from the /admin page).
+      SIGNUPS_ALLOWED: ${SIGNUPS_ALLOWED:-false}
+      TZ: ${TZ:-America/Denver}
     volumes:
       - ./vw-data/:/data/
     ports:
-      - 3012:80
+      # Bound to localhost only: Nginx Proxy Manager (host network) proxies
+      # https://$DOMAIN -> 127.0.0.1:3012, so the plain-HTTP port is never
+      # reachable from the LAN / tailnet directly.
+      - "127.0.0.1:3012:80"

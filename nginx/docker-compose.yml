@@ -1,35 +1,36 @@
 services:
   nginx_proxy_manager:
+    # Consider pinning a version (e.g. jc21/nginx-proxy-manager:2.12.x) so an
+    # upstream release can't break things on a random `docker compose pull`.
     image: "jc21/nginx-proxy-manager:latest"
     container_name: nginx_proxy_manager
     restart: unless-stopped
+    # Host networking: NPM binds 80 (HTTP), 443 (HTTPS) and 81 (admin UI)
+    # directly on the host and reaches other services via 127.0.0.1:<port>.
+    # (A `ports:` section is ignored in host mode, so there isn't one.)
+    # Port 81 is NOT protected here -- don't forward it on your router.
     network_mode: "host"
-    ports:
-      - "80:80"    # HTTP
-      - "443:443"  # HTTPS
-      - "81:81"    # Admin Panel
     volumes:
       - ./data/npm_data:/data
       - ./data/npm_letsencrypt:/etc/letsencrypt
-      - ./data/npm_logs:/var/log/nginx  
+      - ./data/npm_logs:/var/log/nginx
     environment:
-      DB_SQLITE_FILE: "/data/database.sqlite" # Using SQLite instead of MySQL for simplicity
-      INITIAL_ADMIN_EMAIL: admin@example.com
-      INITIAL_ADMIN_PASSWORD: changeme
-
+      DB_SQLITE_FILE: "/data/database.sqlite" # SQLite instead of MySQL for simplicity
+      # Only used on the very first start (empty database). Set in nginx/.env.
+      INITIAL_ADMIN_EMAIL: ${NPM_INITIAL_ADMIN_EMAIL:-admin@example.com}
+      INITIAL_ADMIN_PASSWORD: ${NPM_INITIAL_ADMIN_PASSWORD:-changeme}
 
   goaccess:
     image: justsky/goaccess-for-nginxproxymanager:latest
     container_name: goaccess
     restart: unless-stopped
     environment:
-        - TZ=America/Denver
-        #- SKIP_ARCHIVED_LOGS=False #optional   
-        #- BASIC_AUTH=False #optional
-        #- BASIC_AUTH_USERNAME=user #optional
-        #- BASIC_AUTH_PASSWORD=pass #optional                
+      - TZ=${TZ:-America/Denver}
+      # Access logs reveal who visits what -- protect the dashboard.
+      - BASIC_AUTH=${GOACCESS_BASIC_AUTH:-False}
+      - BASIC_AUTH_USERNAME=${GOACCESS_USER:-user}
+      - BASIC_AUTH_PASSWORD=${GOACCESS_PASSWORD:-pass}
     ports:
-        - '7880:7880'
+      - "7880:7880"
     volumes:
-        - ./data/npm_data/logs:/opt/log
-        # - ./data/npm_data/logs/proxy-host-1_access.log:/opt/log/proxy-host-1_access.log
+      - ./data/npm_data/logs:/opt/log:ro

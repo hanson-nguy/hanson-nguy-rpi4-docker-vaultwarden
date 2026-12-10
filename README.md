@@ -1,2 +1,207 @@
 # rpi4-docker
-ocker configurations for Raspberry Pi 4
+
+Docker Compose setup for a Raspberry Pi 4 running:
+
+| Service | Folder | Port(s) | What it does |
+|---|---|---|---|
+| **Nginx Proxy Manager** | `nginx/` | 80, 443, 81 (admin UI) — host network | Reverse proxy + Let's Encrypt certificates |
+| **GoAccess** | `nginx/` | 7880 | Web dashboard for NPM access logs |
+| **Vaultwarden** | `vaultwarden/` | 127.0.0.1:3012 | Self-hosted Bitwarden-compatible password manager |
+
+Traffic flow: `https://vault.<your-domain>` → NPM (443) → `127.0.0.1:3012` → Vaultwarden.
+
+```
+docker/
+├── nginx/
+│   ├── docker-compose.yml
+│   ├── .env.example        # copy to .env
+│   └── data/               # NPM database, certs, logs   (NOT in git)
+├── vaultwarden/
+│   ├── docker-compose.yml
+│   ├── .env.example        # copy to .env
+│   └── vw-data/            # vault DB, RSA key, attachments (NOT in git)
+└── scripts/
+    ├── backup.sh                 # backup + copy to RPi5
+    ├── backup.env.example        # copy to backup.env
+    ├── install-backup-timer.sh   # installs the daily systemd timer
+    └── systemd/                  # .service + .timer units
+```
+
+> **Git only holds configuration.** Every folder that contains data or secrets
+> (`nginx/data/`, `vaultwarden/vw-data/`, `.env`, `scripts/backup.env`, `backups/`) is git-ignored.
+> To move an *existing* install you need a backup archive, not just this repo.
+
+---
+
+## 1. Fresh install on a new machine
+
+### Prerequisites
+
+```bash
+# Docker + Compose plugin (Raspberry Pi OS / Debian / Ubuntu)
+curl -fsSL https://get.docker.com | sh
+sudo usermod -aG docker $USER     # log out/in afterwards to use docker without sudo
+docker compose version            # should print v2.x
+```
+
+Ports 80 and 443 must be free on the host (NPM uses host networking).
+
+### Clone and configure
+
+```bash
+git clone git@github.com:hanson-nguy/rpi4-docker.git ~/docker
+cd ~/docker
+
+cp nginx/.env.example nginx/.env
+cp vaultwarden/.env.example vaultwarden/.env
+chmod 600 nginx/.env vaultwarden/.env
+```
+
+Edit `vaultwarden/.env`:
+
+- `DOMAIN` — the HTTPS URL you'll use, e.g. `https://vault.example.com`
+- `ADMIN_TOKEN` — generate an Argon2 hash and paste it **in single quotes**:
+  ```bash
+  docker run --rm -it vaultwarden/server /vaultwarden hash
+  ```
+  The password you type here is what you enter on `https://<DOMAIN>/admin`.
+- `SIGNUPS_ALLOWED` — set `true` only long enough to create your account, then back to `false`
+  (or leave it `false` and invite users from the admin page).
+
+Edit `nginx/.env`: initial NPM admin login and GoAccess basic-auth credentials.
+
+### Start
+
+```bash
+cd ~/docker/nginx       && docker compose up -d
+cd ~/docker/vaultwarden && docker compose up -d
+```
+
+### Configure Nginx Proxy Manager
+
+1. Open `http://<host-ip>:81`, log in with the initial credentials, and change them right away.
+2. **Hosts → Proxy Hosts → Add**:
+   - Domain: `vault.example.com`
+   - Scheme `http`, Forward host `127.0.0.1`, port `3012`
+   - Enable **Websockets Support** and **Block Common Exploits**
+   - SSL tab: request a Let's Encrypt cert, enable **Force SSL** and **HTTP/2**
+3. Visit `https://vault.example.com`, create your account, then disable signups.
+
+### DNS / remote access
+
+The current setup uses a DuckDNS updater (`~/duckdns/duck.sh`, cron every 5 min — lives outside this repo)
+and Tailscale. On a new machine, reinstall both:
+
+```bash
+curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up
+# DuckDNS: recreate ~/duckdns/duck.sh with your token and add to `crontab -e`:
+#   */5 * * * * ~/duckdns/duck.sh >/dev/null 2>&1
+```
+
+Do **not** port-forward 81 (NPM admin) or 7880 (GoAccess) on your router.
+
+---
+
+## 2. Migrating an existing install (restore from backup)
+
+```bash
+git clone git@github.com:hanson-nguy/rpi4-docker.git ~/docker
+cd ~/docker
+
+# copy a backup archive over from the RPi5 (or wherever it lives)
+scp rpi5:/srv/backups/rpi4-docker/rpi4-docker-YYYYMMDD-HHMMSS.tar.gz /tmp/
+
+# restores vaultwarden/vw-data, vaultwarden/.env, nginx/data, nginx/.env
+sudo tar -xzf /tmp/rpi4-docker-*.tar.gz -C ~/docker
+
+cd nginx       && docker compose up -d && cd ..
+cd vaultwarden && docker compose up -d && cd ..
+```
+
+Then point DNS (DuckDNS / Tailscale) at the new machine. Certificates, proxy
+hosts, and every vault account come back exactly as they were.
+
+---
+
+## 3. Where secrets live
+
+| Secret | Location | Notes |
+|---|---|---|
+| Vaultwarden admin token | `vaultwarden/.env` (`ADMIN_TOKEN`) | Should be an Argon2 hash, not plaintext |
+| Vault contents (your passwords) | `vaultwarden/vw-data/db.sqlite3` | End-to-end encrypted with your **master password** |
+| Your master password | **Nowhere** — only in your head | Server stores only a hash. Lose it = lose the vault. |
+| Login-token signing key | `vaultwarden/vw-data/rsa_key.pem` | Regenerated if missing (just logs everyone out) |
+| NPM admin login | `nginx/data/npm_data/database.sqlite` | bcrypt hash; initial value from `nginx/.env` |
+| NPM JWT keys | `nginx/data/npm_data/keys.json` | |
+| TLS certs + Let's Encrypt account | `nginx/data/npm_letsencrypt/` | Can be re-issued, but backing up avoids rate limits |
+| GoAccess basic auth | `nginx/.env` | |
+| DuckDNS token | `~/duckdns/duck.sh` | Outside this repo |
+
+**Recommended:** save the admin token, NPM admin login, GoAccess password and
+DuckDNS token as a Secure Note in Vaultwarden itself. The one thing that must
+*not* live only in the vault is the **master password** (and your 2FA recovery
+code) — keep those on paper somewhere safe, otherwise a dead SD card locks
+you out of everything.
+
+---
+
+## 4. Backups (to the RPi5)
+
+`scripts/backup.sh` stops Vaultwarden for a few seconds (so SQLite is
+consistent), tars up all data + `.env` files into `backups/`, prunes archives
+older than `KEEP_DAYS`, and rsyncs the folder to the RPi5.
+
+It runs automatically every day at ~03:30 via a **systemd timer**
+(`scripts/systemd/`). The timer is `Persistent`, so if the Pi was off at 03:30
+the backup runs right after boot.
+
+### One-time setup
+
+```bash
+# on the RPi5
+sudo mkdir -p /srv/backups/rpi4-docker && sudo chown $USER: /srv/backups/rpi4-docker
+
+# on the RPi4 -- your SSH key must reach the RPi5 without a password
+ssh-copy-id hansonng@rpi5        # 'rpi5' = its Tailscale name or LAN IP
+
+cd ~/docker
+cp scripts/backup.env.example scripts/backup.env && chmod 600 scripts/backup.env
+nano scripts/backup.env          # set REMOTE, SSH_USER, KEEP_DAYS
+
+sudo ./scripts/install-backup-timer.sh
+sudo systemctl start rpi4-docker-backup.service   # first run, right now
+```
+
+### Checking on it
+
+```bash
+systemctl list-timers rpi4-docker-backup.timer        # next/last run
+systemctl status rpi4-docker-backup.service            # last result
+journalctl -u rpi4-docker-backup.service -n 50         # output
+ssh rpi5 ls -lh /srv/backups/rpi4-docker               # copies on the RPi5
+```
+
+To uninstall: `sudo systemctl disable --now rpi4-docker-backup.timer` and
+delete the two files from `/etc/systemd/system/`.
+
+**Test a restore** occasionally (section 2) -- an untested backup isn't a backup.
+
+As an extra safety net, periodically do *Tools -> Export vault -> `.json (Encrypted)`*
+from the web vault and keep that file somewhere other than the two Pis.
+
+---
+
+## 5. Day-to-day
+
+```bash
+# update images
+cd ~/docker/vaultwarden && docker compose pull && docker compose up -d
+cd ~/docker/nginx       && docker compose pull && docker compose up -d
+docker image prune -f
+
+# logs
+docker logs -f vaultwarden
+docker logs -f nginx_proxy_manager
+```
+
+Back up **before** updating Vaultwarden.

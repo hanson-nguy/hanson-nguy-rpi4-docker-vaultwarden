@@ -1,0 +1,11 @@
+[Unit]
+Description=Run rpi4-docker backup daily
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=10min
+# If the Pi was off at 03:30, run as soon as it boots.
+Persistent=true
+
+[Install]
+WantedBy=timers.target
