@@ -16,6 +16,8 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 ARCHIVE="$BACKUP_DIR/rpi4-docker-$STAMP.tar.gz"
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"
+# rsync below runs as $SSH_USER, so it must be able to read the folder
+chown "$SSH_USER": "$BACKUP_DIR"
 
 # Stop Vaultwarden briefly so the SQLite DB (+WAL) is consistent.
 cd "$REPO_DIR/vaultwarden"
