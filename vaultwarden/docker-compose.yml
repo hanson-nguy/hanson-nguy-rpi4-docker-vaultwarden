@@ -6,7 +6,7 @@ services:
     container_name: vaultwarden
     restart: unless-stopped
     environment:
-      DOMAIN: ${DOMAIN:-https://vault.example.com}
+      DOMAIN: ${DOMAIN:?set DOMAIN in vaultwarden/.env, e.g. https://vault.example.com}
       # Use an Argon2 hash, not a plaintext token. Generate with:
       #   docker run --rm -it vaultwarden/server /vaultwarden hash
       ADMIN_TOKEN: ${ADMIN_TOKEN}
